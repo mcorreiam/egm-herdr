@@ -1,0 +1,17 @@
+{
+  "name": "egm-implementer-dispatch",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Dispatch do agente egm-implementer em sandbox sandcastle (bwrap, rede desligada). Fase 2 do plano egm-herdr.",
+  "scripts": {
+    "dispatch": "bun dispatch.ts",
+    "smoke": "bun smoke.ts"
+  },
+  "dependencies": {
+    "@ai-hero/sandcastle": "0.14.0"
+  },
+  "patchedDependencies": {
+    "@ai-hero/sandcastle@0.14.0": "patches/@ai-hero%2Fsandcastle@0.14.0.patch"
+  }
+}

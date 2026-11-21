@@ -165,14 +165,16 @@ A missing tool, elapsed time, or a reviewer completion is never an approval. Ask
 
 ## The implementer (post-approval only)
 
-After the user approves and the spec lands in `docs/designs/`:
-1. Split a pane and start:
+After the user approves and the spec lands in `docs/designs/` (the RESOLVE gate — never dispatch on a draft):
+1. Dispatch autonomously — no interactive pane, no user-driven feedback loop (bwrap is headless-only, so the implementer never runs as a mini-TUI you steer):
    ```bash
-   herdr agent start egm-implementer --kind opencode --pane <pane-id> \
-     -- mini --model <implementer.model from the matrix> --agent egm-implementer
+   bun scripts/implementer/dispatch.ts --spec <absolute path to the approved spec> --model <implementer.model from the matrix> --name <agent-name> [--network on|off]
    ```
-2. Prompt it to read only the approved spec and the project's `AGENTS.md` — it receives no conversation history from you.
-3. The user drives implementation feedback in that pane; you may review its commits on request as a second-opinion pass.
+   The script wraps the upstream sandboxed run (`type: "branch"` strategy). The implementer receives only the approved spec and the project's `AGENTS.md` — no conversation history from you. Do not open a pane to drive its feedback; user feedback happens after delivery, as review of the branch.
+2. Delivery is branch plus manual merge, never auto-merge. The dispatch prompt instructs the implementer to commit its work; commits land on `agent/<name>` and the run reports `result = { branch, commits[] }`. On a structured-output failure the payload still carries the commits; on other errors `commits` may be empty — the branch itself is the audit path then. You present the branch and its commits; the human merges manually after review. If a run delivers an empty branch, check that the spec told the implementer what to commit before re-dispatching.
+3. Split the checks: inside the sandbox run only lint / typecheck / build / unit — keep them hermetic, with no DEV-ENV dependency. Integration and e2e tests run outside the sandbox, after the merge, against the shared DEV-ENV.
+4. Sandbox safety rules (review every dispatch against these): never mount `/var/run/docker.sock`; keep `.sandcastle/.env` minimal — never put `OPENCODE_SANDCASTL_API_KEY` (orphan key, no consumer) or any credential beyond the minimum there. Network: the patched bwrap takes `--network on|off` (upstream ships network-open with no opt-out); the default is `on` because the implementer needs LLM egress. Safety therefore relies on the hardened DEV-ENV — every local service must require strong auth, since a sandbox sharing the host network can reach localhost ports. Use `--network off` for offline/mechanical runs. The JSON field `invariants` reports these security facts; it is not test results (those are the step-3 checks).
+5. On conflict or error, HEAD stays intact and the branch is preserved for manual retry (`git merge agent/<name>`). Never auto-retry a merge and never delete the branch on failure — under the branch strategy preservation is by construction (no merge happens until the human runs it), and the preserved branch is the retry path.
 
 ## Rate-limit and fallback rules
 

@@ -1,0 +1,84 @@
+diff --git a/dist/sandboxes/bwrap.d.ts b/dist/sandboxes/bwrap.d.ts
+index b41006e6c430a43182a738db56fb6bffdc1f31fb..e2081da7e1f24480a481690b58809d6ac02e317b 100644
+--- a/dist/sandboxes/bwrap.d.ts
++++ b/dist/sandboxes/bwrap.d.ts
+@@ -34,6 +34,13 @@ interface BwrapOptions {
+      * otherwise. `readonly` defaults to `false`.
+      */
+     readonly mounts?: readonly MountConfig[];
++    /**
++     * Network mode for the sandbox (EGM-HERDR patch, fase 2).
++     * - `"off"` (default): sem `--share-net` — o sandbox nao enxerga a rede
++     *   do host (incl. DBs em localhost). Override: `SANDCASTLE_BWRAP_NET=on`.
++     * - `"on"`: comportamento upstream (`--share-net`).
++     */
++    readonly network?: "on" | "off";
+ }
+ /**
+  * Create a Bubblewrap sandbox provider (Linux and WSL2).
+diff --git a/dist/sandboxes/bwrap.js b/dist/sandboxes/bwrap.js
+index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..dc284ae9d190f71b5ae30cbc3c7a2a9546b25546 100644
+--- a/dist/sandboxes/bwrap.js
++++ b/dist/sandboxes/bwrap.js
+@@ -133,7 +133,7 @@ var removePrivateDirs = (dirs) => Effect_exports.gen(function* () {
+   const fs = yield* FileSystem_exports.FileSystem;
+   yield* fs.remove(dirs.root, { recursive: true }).pipe(Effect_exports.orElse(() => Effect_exports.void));
+ });
+-var sandboxArgs = (options, dirs, userMounts) => Effect_exports.gen(function* () {
++var sandboxArgs = (options, dirs, userMounts, network = process.env.SANDCASTLE_BWRAP_NET ?? "off") => Effect_exports.gen(function* () {
+   const toolchain = yield* hostPathToolchainFromEnv({
+     coveredRoots: SYSTEM_DIRS,
+     deniedRoots: DENIED_ROOTS
+@@ -168,7 +168,11 @@ var sandboxArgs = (options, dirs, userMounts) => Effect_exports.gen(function* ()
+       TMPDIR: SANDBOX_TMP
+     }),
+     "--unshare-all",
+-    "--share-net",
++    // EGM-HERDR PATCH (fase 2): rede desligada por default. O upstream passa
++    // --share-net incondicionalmente, o que exporia os DBs locais (0.0.0.0)
++    // ao sandbox. Opt-in explicito via bwrap({ network: "on" }) ou
++    // SANDCASTLE_BWRAP_NET=on.
++    ...network === "on" ? ["--share-net"] : [],
+     "--die-with-parent",
+     "--new-session"
+   ];
+@@ -231,14 +235,14 @@ var runInBwrap = async (args, opts, sandbox) => {
+   }
+ };
+ var runOnHost = async (effect) => effect.pipe(Effect_exports.provide(NodeFileSystem_exports.layer), Effect_exports.runPromise);
+-var prepare = async (options, userMounts) => Effect_exports.gen(function* () {
++var prepare = async (options, userMounts, network) => Effect_exports.gen(function* () {
+   const dirs = yield* makePrivateDirs;
+-  const baseArgs = yield* sandboxArgs(options, dirs, userMounts);
++  const baseArgs = yield* sandboxArgs(options, dirs, userMounts, network);
+   return { dirs, baseArgs };
+ }).pipe(runOnHost);
+ var createHandle = async (options, config) => {
+-  const { maxTailChars, userMounts } = config;
+-  const { dirs, baseArgs } = await prepare(options, userMounts);
++  const { maxTailChars, userMounts, network } = config;
++  const { dirs, baseArgs } = await prepare(options, userMounts, network);
+   const live = /* @__PURE__ */ new Set();
+   const killAll = () => {
+     for (const sandbox of live) {
+@@ -281,12 +285,19 @@ var bwrap = (options) => {
+   const userMounts = bwrapMounts(options?.mounts ?? []);
+   assertBwrapUsable();
+   const maxTailChars = options?.maxOutputTailChars ?? MAX_TAIL_CHARS;
++  // EGM-HERDR PATCH (fase 2): knob de rede. Default "off" (rede desligada);
++  // "on" restaura o comportamento upstream (--share-net). Override por
++  // ambiente via SANDCASTLE_BWRAP_NET=on|off.
++  const network = options?.network ?? process.env.SANDCASTLE_BWRAP_NET ?? "off";
++  if (network !== "on" && network !== "off") {
++    throw new Error(`bwrap(): invalid network mode ${JSON.stringify(network)} (expected "on" or "off")`);
++  }
+   return markNativeSandboxProvider(
+     createBindMountSandboxProvider({
+       name: "bwrap",
+       env: options?.env ?? {},
+       sandboxHomedir: SANDBOX_HOME,
+-      create: async (createOptions) => createHandle(createOptions, { maxTailChars, userMounts })
++      create: async (createOptions) => createHandle(createOptions, { maxTailChars, userMounts, network })
+     })
+   );
+ };
