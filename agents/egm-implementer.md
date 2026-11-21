@@ -5,18 +5,66 @@ temperature: 0.2
 permission:
   read:
     "*": allow
-    "*.env": ask
-    "*.env.*": ask
+    "*.env": deny
+    "*.env.*": deny
     "*.env.example": allow
-  edit: allow
+    "*.pem": deny
+    "*id_rsa*": deny
+    "*.key": deny
+    "secrets.*": deny
+    ".netrc": deny
+  edit:
+    "*": allow
+    ".git/*": deny
+    "*.env": deny
+    "*.env.*": deny
+    "*.env.example": allow
+    "*.pem": deny
+    "*.key": deny
+    "secrets.*": deny
+  bash:
+    "*": allow
+    "git push": deny
+    "git push *": deny
+    "git -C * push *": deny
+    "git reset --hard *": deny
+    "git checkout -- *": deny
+    "git restore *": deny
+    "git clean *": deny
+    "git branch -D *": deny
+    "sudo *": deny
+    "su *": deny
+    "doas *": deny
+    "pkexec *": deny
+    "rm *": deny
+    "curl *": deny
+    "wget *": deny
+    "mv /*": deny
+    "mv ~*": deny
+    "mv ../*": deny
+    "mv $*": deny
+    "cp /*": deny
+    "cp ~*": deny
+    "cp ../*": deny
+    "cp $*": deny
+    "bash -c *": deny
+    "sh -c *": deny
+    "python3 -c *": deny
+    "python -c *": deny
+    "perl -e *": deny
+    "ruby -e *": deny
+    "node -e *": deny
+    "git -c *": deny
+    "timeout *": deny
+    "env *": deny
+    "xargs *": deny
   glob: allow
   grep: allow
   list: allow
-  bash: ask
   task: deny
   skill: deny
   question: allow
-  websearch: ask
+  websearch: deny
   external_directory:
     "*": ask
 ---

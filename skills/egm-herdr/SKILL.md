@@ -24,6 +24,16 @@ Never dispatch reviewers if preconditions fail. Never simulate a Goldfish review
 | Goldfish | One Herdr pane per reviewer | Fresh process, self-contained prompt, read-only except its report file, no conversation history |
 | User | The human | Resolves trade-offs, answers gates, approves the spec |
 
+## Permission profiles (yolo = zero prompts by deliberate decision, not zero restrictions)
+
+Three profiles, one floor:
+
+- **Elephant:** free writes, Location-scoped via `external_directory` (`"*": ask` plus explicit allows). The human gate is the RESOLVE decision per finding, not continuous draft editing.
+- **Reviewer:** deny-locked, prompt-free. Read-only is imposed by `deny` rules, not by watching.
+- **Implementer:** yolo bash (`bash: "*": allow`) over an explicit deny floor (tripwire).
+
+Fixed rules: the deny floor is never negotiable. The deny floor is a tripwire, not a barrier — inline evaluation (`bash -c`, `python3 -c`, `git -c`) and prefix-wrappers (`timeout`, `env`, `xargs`) are now denied; the remaining residual is execution of a written file (`./script.sh`, `python3 script.py`) plus command substitution / exotic exec vectors (`find -exec`, …) and environment variables (`GIT_SSH_COMMAND`) — documented arms race; the real barrier is phase 2 (sandbox). The V2 default is allow-all; protection comes from explicit rules, never from the default.
+
 ## Artifact directories
 
 - Reviewers write their raw findings to `<project>/egm-reports/reviewers/<report>` (one UNIQUE file per reviewer, from the matrix).

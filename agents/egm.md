@@ -35,6 +35,8 @@ permission:
     "git diff *": allow
     "git status *": allow
     "git log *": allow
+    "mv design_draft.md *": allow
+    "mv concepts_brief.md *": allow
     "cat /tmp/egm-herdr/*": allow
     "cat /home/marco/projects/egm-herdr/*": allow
     "cat /home/marco/tools/elephant-goldfish-model/*": allow
