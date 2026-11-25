@@ -11,7 +11,9 @@
  *   (`opencode export/import` inexistentes no opencode >= 2.x);
  * - sandbox bwrap com rede controlada por --network (default on — decisão
  *   'rede on + endurecer DEV-ENV'; off = patch local --unshare-net;
- *   isolated = SPIKE slirp4netns sem alcance ao host, sem sudo/root);
+ *   isolated = SPIKE slirp4netns sem alcance ao host, sem sudo/root — com
+ *   CINTURÃO cgroup (launcher migra p/ egmslirp.slice; fail-closed exit 97
+ *   sem a migração));
  * - branch strategy SEMPRE { type: "branch", branch: "agent/<name>" } —
  *   NUNCA merge-to-head automático; merge é manual e humano;
  * - prompt instrui implementação E commit (o sandcastle não auto-commita);
@@ -43,7 +45,9 @@ const USAGE = `uso: bun scripts/implementer/dispatch.ts --spec <path> --model <m
                    rede do sandbox (default: on — decisão 'rede on + endurecer
                    DEV-ENV'; off = --unshare-net sem --share-net;
                    isolated = SPIKE: egresso via slirp4netns sem alcance
-                   ao host, sem sudo; exige slirp4netns instalado)
+                   ao host, sem sudo; exige slirp4netns instalado +
+                   migração p/ cgroup egmslirp.slice (fail-closed exit 97
+                   sem migração — ver README "cinturão")
 
 Rede é controlada SÓ pela flag (SANDCASTLE_BWRAP_NET não é lida pelo dispatch).`;
 

@@ -129,7 +129,7 @@ rede on + endurecer DEV-ENV (trabalho em andamento). Registro das avaliadas:
 
 `--network isolated` (dispatch) / `bwrap({ network: "isolated" })`: o sandbox
 ganha egresso à internet (o LLM funciona) sem alcançar os serviços do host.
-Prova no smoke fase 4 (38/38): HTTPS 200 + DNS ok; 127.0.0.1:5432/5433,
+Prova no smoke fase 4 (39/39): HTTPS 200 + DNS ok; 127.0.0.1:5432/5433,
 IP-LAN:5432, IP-tailscale:5432 e gateway 10.0.2.2:5432/6379/27017/9002
 inalcançáveis; CapEff do inner = 0; PoC `ip route del` dá EPERM;
 martelo de 15 execs sem furos; sem slirp o dispatch erra explícito;
@@ -167,6 +167,29 @@ gasta esse tempo em setup/DNS, mas não é airtight); sem proxy-allowlist
 (10.0.2.3); UDP assimétrico/multicast não avaliados; IPv6: `--enable-ipv6`
 testado e REVERTIDO — guest só ganha link-local, sem rota global (nada
 funcional); DNS AAAA resolve via transporte v4, mas não há egresso v6.
+
+## Cinturão (firewall cgroup-scoped do modo isolated)
+
+O ruleset nft (`/tmp/opencode/egm-cinturao.nft`, aplicado pelo usuário com
+sudo — ver script de aplicação/rollback no mesmo diretório) casa **só** os
+sockets do helper slirp: `socket cgroupv2 level 4
+user.slice/user-1000.slice/user@1000.service/egmslirp.slice` (DROP p/
+loopback/LAN/tailnet, ACCEPT só DNS 127.0.0.53:53; resto = policy accept,
+então o workflow do host — psql, apps, healthchecks no mesmo UID — passa
+intacto).
+
+Para as regras casarem, o launcher do modo isolated se migra **a si mesmo**
+para o holder `egm-slirp-holder.scope` (contrato com o ruleset — **NÃO
+renomear**) ANTES de spawnar inner+slirp (filhos herdam o cgroup; sem janela
+sem cobertura): garante o holder via `systemd-run --user
+--slice=egmslirp.slice --unit=egm-slirp-holder.scope --scope` (self-heal;
+ignora erro se já existir), escreve o próprio PID em `cgroup.procs`, e
+aborta **fail-closed (exit 97)** se a verificação `grep egmslirp.slice
+/proc/self/cgroup` falhar. O outer bwrap monta o bus D-Bus
+(`/run/user/1000/bus`) e o cgroup pai (`user@1000.service`, sempre existe —
+o bind direto da slice falharia em cold boot); DAC do host continua valendo
+(só arquivos do próprio uid são graváveis). Prova no smoke:
+`isolated/cinturao-cgroup`.
 
 ## Limites conhecidos (blockers registrados)
 

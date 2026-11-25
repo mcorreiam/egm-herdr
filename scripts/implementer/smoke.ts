@@ -18,8 +18,9 @@
  *     host (localhost, 127.0.0.1, IP LAN, IP tailscale, gateway 10.0.2.2 em
  *     5432/6379/27017/9002) inalcançáveis — assert anti-vacuo conta as linhas;
  *     CapEff do inner = 0; PoC `ip route del` dá EPERM (LAN + tailscale);
- *     martelo de 15 execs; sem slirp o dispatch erra explícito; dispatch
- *     real --network isolated de ponta a ponta.
+ *     martelo de 15 execs; CINTURÃO: launcher migra p/ egmslirp.slice
+ *     (fail-closed exit 97 sem a migração); sem slirp o dispatch erra
+ *     explícito; dispatch real --network isolated de ponta a ponta.
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -434,6 +435,18 @@ try {
     sandbox: bwrap({ network: "isolated" }),
     cwd: SCRATCH,
   });
+  // CINTURÃO: prova que o launcher migrou p/ egmslirp.slice (sem isso o
+  // nft `socket cgroupv2` não casa e o cinturão fica inerte). O launcher
+  // imprime o próprio cgroup em stderr a cada exec; fail-closed = exit 97
+  // antes do slirp subir se a migração falhar.
+  const cg = await sbIso.exec("true");
+  const cgOut = `${cg.stdout ?? ""}${cg.stderr ?? ""}`;
+  const cgLine = (cgOut.split("\n").find((l) => l.includes("launcher cgroup:")) ?? "").trim();
+  check(
+    "isolated/cinturao-cgroup",
+    cg.exitCode === 0 && cgOut.includes("egmslirp.slice") && cgOut.includes("egm-slirp-holder.scope"),
+    cgLine ? `launcher no holder: ${cgLine.slice(-95)}` : "sem linha de cgroup do launcher (migração falhou?)",
+  );
   // (1) egresso HTTPS externo.
   const https = await sbIso.exec("python3 -", {
     stdin: `import urllib.request\nprint(urllib.request.urlopen('https://example.com', timeout=25).status)\n`,

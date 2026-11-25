@@ -37,6 +37,9 @@ index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2
 diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-f71311183cd991e3 b/.bun-tag-f71311183cd991e3
 new file mode 100644
 index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-fcf60e55821c7d45 b/.bun-tag-fcf60e55821c7d45
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/dist/sandboxes/bwrap.d.ts b/dist/sandboxes/bwrap.d.ts
 index b41006e6c430a43182a738db56fb6bffdc1f31fb..662ab99712092bae5c4921dc0b5a7a66aa14e26f 100644
 --- a/dist/sandboxes/bwrap.d.ts
@@ -61,7 +64,7 @@ index b41006e6c430a43182a738db56fb6bffdc1f31fb..662ab99712092bae5c4921dc0b5a7a66
  /**
   * Create a Bubblewrap sandbox provider (Linux and WSL2).
 diff --git a/dist/sandboxes/bwrap.js b/dist/sandboxes/bwrap.js
-index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..b3a2a2083c55dbb8565736b7a8f342ea4355e640 100644
+index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..d470f325b410fbf6dbeacc7c9a828ae54b76524e 100644
 --- a/dist/sandboxes/bwrap.js
 +++ b/dist/sandboxes/bwrap.js
 @@ -12,7 +12,7 @@ import { MAX_TAIL_CHARS } from '../chunk-6NQPCXSG.js';
@@ -73,7 +76,7 @@ index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..b3a2a2083c55dbb8565736b7a8f342ea
  
  createRequire(import.meta.url);
  
-@@ -29,6 +29,123 @@ exec sh -c "$1"`,
+@@ -29,6 +29,142 @@ exec sh -c "$1"`,
    command
  ];
  var CHILD_PID = /"child-pid"\s*:\s*(?<pid>\d+)/u;
@@ -135,6 +138,25 @@ index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..b3a2a2083c55dbb8565736b7a8f342ea
 +# stdin chega por pipe; job em background no dash perde o stdin — drena para
 +# arquivo primeiro e reconecta no inner (vale também p/ stdin vazio/EOF).
 +STDIN_FILE="/tmp/iso-stdin-$$.bin"; cat >"$STDIN_FILE"
++# CINTURÃO (nft cgroup-scoped): o ruleset casa sockets do helper pelo cgroup
++# (socket cgroupv2 level 4 user.slice/.../egmslirp.slice) — sem migração o
++# cinturão fica inerte. O launcher migra a SI MESMO p/ o holder ANTES de
++# spawnar inner+slirp (filhos herdam o cgroup; sem janela sem cobertura).
++# Holder = egm-slirp-holder.scope (contrato com /tmp/opencode/egm-cinturao.nft
++# — NÃO renomear). Fail-closed: exit 97 se a migração falhar.
++CGROUP_SLICE=/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/egmslirp.slice
++HOLDER="$CGROUP_SLICE/egm-slirp-holder.scope"
++if [ ! -w "$HOLDER/cgroup.procs" ]; then
++  export XDG_RUNTIME_DIR=/run/user/1000
++  systemd-run --user --slice=egmslirp.slice --unit=egm-slirp-holder.scope --scope --description 'Holder do cinturao egm-isolated' sleep infinity </dev/null >/dev/null 2>&1 &
++  for i in $(seq 1 50); do
++    [ -w "$HOLDER/cgroup.procs" ] && break
++    sleep 0.2
++  done
++fi
++echo $$ > "$HOLDER/cgroup.procs" 2>/dev/null || { echo "isolated: CINTURÃO inativo — holder $HOLDER inacessível (sem migração p/ egmslirp.slice)" >&2; exit 97; }
++grep -q egmslirp.slice /proc/self/cgroup 2>/dev/null || { echo "isolated: CINTURÃO inativo — launcher fora do cgroup egmslirp.slice" >&2; exit 97; }
++echo "isolated: launcher cgroup: $(cat /proc/self/cgroup)" >&2
 +"$@" 3>"$READY" <"$STDIN_FILE" &
 +INNER=$!
 +dbg "inner pid=$INNER"
@@ -197,7 +219,7 @@ index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..b3a2a2083c55dbb8565736b7a8f342ea
  var parseChildPid = (info) => {
    const pid = CHILD_PID.exec(info)?.groups?.["pid"];
    return pid === void 0 ? void 0 : Number(pid);
-@@ -133,7 +250,7 @@ var removePrivateDirs = (dirs) => Effect_exports.gen(function* () {
+@@ -133,7 +269,7 @@ var removePrivateDirs = (dirs) => Effect_exports.gen(function* () {
    const fs = yield* FileSystem_exports.FileSystem;
    yield* fs.remove(dirs.root, { recursive: true }).pipe(Effect_exports.orElse(() => Effect_exports.void));
  });
@@ -206,7 +228,7 @@ index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..b3a2a2083c55dbb8565736b7a8f342ea
    const toolchain = yield* hostPathToolchainFromEnv({
      coveredRoots: SYSTEM_DIRS,
      deniedRoots: DENIED_ROOTS
-@@ -168,7 +285,11 @@ var sandboxArgs = (options, dirs, userMounts) => Effect_exports.gen(function* ()
+@@ -168,7 +304,11 @@ var sandboxArgs = (options, dirs, userMounts) => Effect_exports.gen(function* ()
        TMPDIR: SANDBOX_TMP
      }),
      "--unshare-all",
@@ -219,7 +241,7 @@ index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..b3a2a2083c55dbb8565736b7a8f342ea
      "--die-with-parent",
      "--new-session"
    ];
-@@ -219,6 +340,7 @@ var runInBwrap = async (args, opts, sandbox) => {
+@@ -219,6 +359,7 @@ var runInBwrap = async (args, opts, sandbox) => {
      stdio: ["pipe", "pipe", "pipe", "pipe", "pipe"]
    });
    const tracked = trackSandboxProcess(proc);
@@ -227,7 +249,7 @@ index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..b3a2a2083c55dbb8565736b7a8f342ea
    live.add(tracked);
    const output = collectOutput(proc, opts?.onLine, maxTailChars);
    proc.stdin.on("error", () => void 0);
-@@ -231,18 +353,107 @@ var runInBwrap = async (args, opts, sandbox) => {
+@@ -231,18 +372,118 @@ var runInBwrap = async (args, opts, sandbox) => {
    }
  };
  var runOnHost = async (effect) => effect.pipe(Effect_exports.provide(NodeFileSystem_exports.layer), Effect_exports.runPromise);
@@ -276,6 +298,17 @@ index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..b3a2a2083c55dbb8565736b7a8f342ea
 +    dirs.root,
 +    dirs.root,
 +    ...mountArgs(libMount),
++    // CINTURÃO nft (binds p/ o launcher migrar p/ egmslirp.slice): bus D-Bus
++    // do usuário (systemd-run --user cria o holder) + cgroupfs do slice pai
++    // user@1000.service (sempre existe; a slice só existe após o 1º holder —
++    // bind direto dela falharia em cold boot). DAC do host continua valendo:
++    // só arquivos do próprio uid são graváveis.
++    "--bind",
++    "/run/user/1000/bus",
++    "/run/user/1000/bus",
++    "--bind",
++    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service",
++    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service",
 +    "--unshare-user",
 +    "--uid",
 +    "0",
@@ -341,7 +374,7 @@ index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..b3a2a2083c55dbb8565736b7a8f342ea
      }
    };
    const unregisterShutdown = registerNativeSandboxShutdown(killAll, dirs);
-@@ -260,8 +471,27 @@ var createHandle = async (options, config) => {
+@@ -260,8 +501,27 @@ var createHandle = async (options, config) => {
          throw new Error("bwrap() sandbox is closed");
        }
        const cwd = opts?.cwd ?? options.worktreePath;
@@ -371,7 +404,7 @@ index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..b3a2a2083c55dbb8565736b7a8f342ea
      },
      copyFileIn: async (hostPath, sandboxFile) => copyCreatingParents(hostPath, hostPathOf(sandboxFile)).pipe(runOnHost),
      copyFileOut: async (sandboxFile, hostPath) => copyCreatingParents(hostPathOf(sandboxFile), hostPath).pipe(runOnHost),
-@@ -281,12 +511,33 @@ var bwrap = (options) => {
+@@ -281,12 +541,33 @@ var bwrap = (options) => {
    const userMounts = bwrapMounts(options?.mounts ?? []);
    assertBwrapUsable();
    const maxTailChars = options?.maxOutputTailChars ?? MAX_TAIL_CHARS;
