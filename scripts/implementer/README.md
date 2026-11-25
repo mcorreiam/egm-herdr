@@ -15,8 +15,9 @@ bun /home/marco/projects/egm-herdr/scripts/implementer/dispatch.ts \
   automático — o merge é manual e humano (`result.commits` no JSON).
 - Prompt: `leia o spec <path> e o AGENTS.md do projeto e implemente` +
   instrução explícita de commit (o sandcastle não auto-commita).
-- Rede: flag `--network on|off`, **default on** (decisão 'rede on + endurecer
-  DEV-ENV', opção (a)). `SANDCASTLE_BWRAP_NET` é ignorada pelo dispatch.
+- Rede: flag `--network on|off|isolated`, **default on** (decisão 'rede on +
+  endurecer DEV-ENV', opção (a)). `SANDCASTLE_BWRAP_NET` é ignorada pelo
+  dispatch (só vale p/ uso direto da API).
 - Saída: sentinela `--- DISPATCH-JSON-BEGIN ---` + JSON em stdout:
   `{ branch, commits: [{sha}], sandbox: "bwrap", invariants, checks }`
   (`checks` = alias depreciado de `invariants`; em falha soma `error` e
@@ -59,8 +60,13 @@ com **default `off`** (defesa em profundidade p/ uso direto da API):
 - `bwrap({ network: "off" })` → sem `--share-net` (só `--unshare-all`):
   o sandbox não alcança localhost nem a LAN.
 - `bwrap({ network: "on" })` → comportamento upstream.
+- `bwrap({ network: "isolated" })` → **SPIKE**: egresso à internet via
+  slirp4netns (`--disable-host-loopback`) em outer bwrap helper, sem alcance
+  aos serviços do host e sem sudo/root (ver "Modo isolated (SPIKE)").
 - Fallback por ambiente: `SANDCASTLE_BWRAP_NET=on|off` (só quando a opção
   não é passada; **o dispatch sempre passa explícito — ignora a var**).
+- `SANDCASTLE_SLIRP_BIN=<path>` (spike): override do binário slirp4netns
+  (útil p/ teste fail-closed; produção deve usar o pacote do sistema).
 
 ## Env scrub
 
@@ -72,10 +78,11 @@ segredos) se ausente e **remove qualquer linha `OPENCODE_SANDCASTL_API_KEY`**
 
 ## Regras de review
 
-- **Nunca montar `/var/run/docker.sock`**: nenhum `mounts` é passado ao
-  `bwrap()` (invariante estática; `checks.dockerSockMounted: false`).
-- Agente real precisa **commitar** sozinho (o sandcastle não auto-commita e
-  o prompt do dispatch não instrui commit — ver "Limites").
+- **Nunca montar `/var/run/docker.sock`**: a lista `mounts` do dispatch é
+  explícita e vazia; o campo `invariants.dockerSockMounted` deriva dela
+  (não é literal).
+- Agente real precisa **commitar** sozinho (o sandcastle não auto-commita;
+  o prompt do dispatch já instrui commit desde o fix correspondente).
 
 ## Smoke
 
@@ -91,6 +98,14 @@ exit 0, `error` ausente, `commits.length >= 1` com sha no log da branch são
 obrigatórios (anti-falso-verde: a fase 3 antiga passava com exit=1).
 A fase 3 exige credencial do host (`XIAOMI_MIMO_TOKEN_PLAN_KEY`), rede e
 tokens — sem isso o gate falha explicitamente (não verde).
+Fase (4) **isolated (SPIKE slirp4netns)**: egresso HTTPS + DNS funcionam;
+8 alvos (127.0.0.1:5432/5433, IP LAN:5432, IP tailscale:5432, gateway
+10.0.2.2:5432/6379/27017/9002) inalcançáveis com contagem anti-vacua
+(controle `on` alcança — prova não-vacua); CapEff do inner = 0;
+PoC `ip route del` dá EPERM (LAN + tailscale); martelo de 15 execs sem
+furos; sem slirp o `bwrap()` erra explícito; `dispatch --network isolated`
+de ponta a ponta (exit 0 + commits). Exige slirp4netns instalado
+(ver "Modo isolated").
 
 ## Paradoxo rede-off × LLM cloud (opção (a) ESCOLHIDA)
 
@@ -104,10 +119,54 @@ rede on + endurecer DEV-ENV (trabalho em andamento). Registro das avaliadas:
   Menor atrito, proteção mais fraca (dissuasão, não isolamento).
 - **(b) Default off + override por tarefa, com consentimento**: isolamento
   como regra, egresso como exceção explícita. Preterida.
-- **(c) Netns + filtragem de egress**: namespace próprio com proxy de saída
-  allowlist (só endpoints das APIs de modelo). Isolamento real com cloud
-  funcional — mas exige privilégio (root/slirp); fora do bwrap
-  não-privilegiado puro. Futura.
+- **(c) Netns + filtragem de egress [PROTOTIPADA como modo isolated]**:
+  namespace próprio com NAT usermode (slirp4netns) + `--disable-host-loopback`
+  + rotas unreachable p/ os IPs do host. Isolamento com cloud funcional, sem
+  privilégio — ver "Modo isolated (SPIKE)". Residual documentado lá
+  (hairpin p/ IP público, race ~100ms, sem proxy-allowlist ainda).
+
+## Modo isolated (SPIKE slirp4netns — opção (c) prototipada)
+
+`--network isolated` (dispatch) / `bwrap({ network: "isolated" })`: o sandbox
+ganha egresso à internet (o LLM funciona) sem alcançar os serviços do host.
+Prova no smoke fase 4 (38/38): HTTPS 200 + DNS ok; 127.0.0.1:5432/5433,
+IP-LAN:5432, IP-tailscale:5432 e gateway 10.0.2.2:5432/6379/27017/9002
+inalcançáveis; CapEff do inner = 0; PoC `ip route del` dá EPERM;
+martelo de 15 execs sem furos; sem slirp o dispatch erra explícito;
+dispatch real de ponta a ponta (exit 0 + commits).
+
+**Arquitetura** (prova por experimento — alternativas descartadas estão nos
+Limites): o relay slirp PRECISA rodar no netns do host (lançado dentro do
+sandbox, ele faria loop em si mesmo: pacotes saem pelo tap e voltam para o
+próprio slirp, RX=0 no guest). Por isso cada exec isolated = outer bwrap
+(helper, host-net, `--uid 0` + `CAP_SYS_ADMIN/NET_ADMIN`) que lança o inner
+bwrap (sandbox real, CapEff=`0x0` via `--cap-drop ALL` — **o agente nunca
+executa no outer**; medido ao vivo, antes do fix o inner herdava `0x201000`
+e o bypass `ip route del` funcionava) + slirp4netns preso ao
+netns do inner. O inner não cria userns próprio (usa o do outer). Nenhum
+sudo/root. Pasta/passt foi preterida: espelha os IPs do host no guest
+(pior p/ isolamento); slirp dá 10.0.2.0/24 privada + flag purpose-built
+`--disable-host-loopback`.
+
+**Dependências** (sem sudo — user-space, sem mutação do sistema): slirp4netns
+1.2.1 + libslirp extraídos dos .debs do Ubuntu para `~/.local`
+(`apt-get download`, sem root). Produção deve usar o pacote do sistema
+(`/usr/bin/slirp4netns` tem precedência). Requer `/dev/net/tun` no host.
+
+**Como o LAN-IP é bloqueado**: slirp NATeia guest→IP-LAN como "internet"
+(hairpin). O launcher adiciona rota `unreachable` p/ cada IP global do host
+(v4+v6, via `nsenter` + `ip`, caps em U — sem sudo) DENTRO do netns do guest,
+fail-closed (exit 97/98/99 em vez de sandbox aberto). Kill graceful via
+trap TERM (sem leak de slirp); `--exit-fd 4` cobre morte violenta do dispatch.
+
+**Residuais honestos (não cobertos pelo spike)**: hairpin p/ IP **público**
+do host (desconhecido sem serviço externo — DBs em 0.0.0.0 aceitariam);
+janela de ~100ms entre subida do netns e instalação das rotas (agente real
+gasta esse tempo em setup/DNS, mas não é airtight); sem proxy-allowlist
+(egresso total, não só APIs de modelo); DNS depende do proxy slirp
+(10.0.2.3); UDP assimétrico/multicast não avaliados; IPv6: `--enable-ipv6`
+testado e REVERTIDO — guest só ganha link-local, sem rota global (nada
+funcional); DNS AAAA resolve via transporte v4, mas não há egresso v6.
 
 ## Limites conhecidos (blockers registrados)
 

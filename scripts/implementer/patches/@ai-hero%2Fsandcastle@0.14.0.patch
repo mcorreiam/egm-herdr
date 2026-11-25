@@ -1,26 +1,203 @@
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-13601ce1eccffd9e b/.bun-tag-13601ce1eccffd9e
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-2026e440168b0307 b/.bun-tag-2026e440168b0307
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-38f72d7010e7e685 b/.bun-tag-38f72d7010e7e685
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-44b1e4f200d65cc5 b/.bun-tag-44b1e4f200d65cc5
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-4e31b4ede84850a2 b/.bun-tag-4e31b4ede84850a2
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-592fcb032a3d0c2e b/.bun-tag-592fcb032a3d0c2e
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-60f2d01abd99ce0a b/.bun-tag-60f2d01abd99ce0a
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-c4e1ca6654bfb1cf b/.bun-tag-c4e1ca6654bfb1cf
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-c8b68a07ecce020c b/.bun-tag-c8b68a07ecce020c
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-d214bf8758ddace6 b/.bun-tag-d214bf8758ddace6
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-dc80d1d065c72686 b/.bun-tag-dc80d1d065c72686
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-f48f3012e0ab66c9 b/.bun-tag-f48f3012e0ab66c9
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@ai-hero/sandcastle/.bun-tag-f71311183cd991e3 b/.bun-tag-f71311183cd991e3
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/dist/sandboxes/bwrap.d.ts b/dist/sandboxes/bwrap.d.ts
-index b41006e6c430a43182a738db56fb6bffdc1f31fb..e2081da7e1f24480a481690b58809d6ac02e317b 100644
+index b41006e6c430a43182a738db56fb6bffdc1f31fb..662ab99712092bae5c4921dc0b5a7a66aa14e26f 100644
 --- a/dist/sandboxes/bwrap.d.ts
 +++ b/dist/sandboxes/bwrap.d.ts
-@@ -34,6 +34,13 @@ interface BwrapOptions {
+@@ -34,6 +34,18 @@ interface BwrapOptions {
       * otherwise. `readonly` defaults to `false`.
       */
      readonly mounts?: readonly MountConfig[];
 +    /**
-+     * Network mode for the sandbox (EGM-HERDR patch, fase 2).
++     * Network mode for the sandbox (EGM-HERDR patch, fase 2 + spike isolated).
 +     * - `"off"` (default): sem `--share-net` — o sandbox nao enxerga a rede
 +     *   do host (incl. DBs em localhost). Override: `SANDCASTLE_BWRAP_NET=on`.
 +     * - `"on"`: comportamento upstream (`--share-net`).
++     * - `"isolated"` (SPIKE): egresso à internet via slirp4netns
++     *   (`--disable-host-loopback`) em outer bwrap helper, sem alcance aos
++     *   serviços do host e sem sudo/root. Requer slirp4netns instalado
++     *   (`/usr/bin`, `~/.local/bin` ou `SANDCASTLE_SLIRP_BIN`); sem ele,
++     *   `bwrap()` falha explícito (nunca cai para `"on"`).
 +     */
-+    readonly network?: "on" | "off";
++    readonly network?: "on" | "off" | "isolated";
  }
  /**
   * Create a Bubblewrap sandbox provider (Linux and WSL2).
 diff --git a/dist/sandboxes/bwrap.js b/dist/sandboxes/bwrap.js
-index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..dc284ae9d190f71b5ae30cbc3c7a2a9546b25546 100644
+index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..b3a2a2083c55dbb8565736b7a8f342ea4355e640 100644
 --- a/dist/sandboxes/bwrap.js
 +++ b/dist/sandboxes/bwrap.js
-@@ -133,7 +133,7 @@ var removePrivateDirs = (dirs) => Effect_exports.gen(function* () {
+@@ -12,7 +12,7 @@ import { MAX_TAIL_CHARS } from '../chunk-6NQPCXSG.js';
+ import { spawn } from 'child_process';
+ import { once } from 'events';
+ import { join, posix } from 'path';
+-import { rmSync } from 'fs';
++import { existsSync, rmSync, writeFileSync } from 'fs';
+ 
+ createRequire(import.meta.url);
+ 
+@@ -29,6 +29,123 @@ exec sh -c "$1"`,
+   command
+ ];
+ var CHILD_PID = /"child-pid"\s*:\s*(?<pid>\d+)/u;
++
++// EGM-HERDR PATCH (fase 2, spike isolated): user-space networking via slirp4netns.
++// Motivo: bwrap --share-net expõe os DBs do host (0.0.0.0); --unshare-net puro
++// mata o egresso do LLM. O modo isolated dá egresso (NAT) sem alcance ao host:
++// o guest tem netns próprio (127.0.0.1 é dele) e o gateway slirp (10.0.2.2)
++// não encaminha para o loopback do host (--disable-host-loopback).
++// Arquitetura (prova por experimento): o loop de relay do slirp PRECISA rodar
++// no netns do host — lançado dentro do sandbox, ele faria loop em si mesmo
++// (pacotes saem pelo tap e voltam para o próprio slirp: RX=0 no guest).
++// Por isso cada exec isolated = outer bwrap (helper, host-net, --uid 0 +
++// CAP_SYS_ADMIN/NET_ADMIN, CapEff restrito a essas) que lança o inner bwrap
++// (sandbox real, CapEff=0x0 via --cap-drop ALL — o agente NUNCA roda no
++// outer). Medido ao vivo: SEM o drop o inner herdava CapEff=0x201000
++// (NET_ADMIN|SYS_ADMIN do outer) — bypass determinístico via `ip route del`.
++// Nenhum sudo/root.
++var SLIRP_SYSTEM_BIN = "/usr/bin/slirp4netns";
++var resolveSlirpBin = () => {
++  const override = process.env.SANDCASTLE_SLIRP_BIN;
++  if (typeof override === "string" && override.length > 0) {
++    return override;
++  }
++  const home = process.env.HOME;
++  const cands = home
++    ? [SLIRP_SYSTEM_BIN, `${home}/.local/bin/slirp4netns`]
++    : [SLIRP_SYSTEM_BIN];
++  return cands.find((p) => {
++    try {
++      return existsSync(p);
++    } catch {
++      return false;
++    }
++  }) ?? null;
++};
++var resolveSlirpLibDir = () => {
++  const home = process.env.HOME;
++  const cands = home
++    ? [`${home}/.local/lib`, "/usr/lib/x86_64-linux-gnu"]
++    : ["/usr/lib/x86_64-linux-gnu"];
++  return cands.find((d) => {
++    try {
++      return existsSync(`${d}/libslirp.so.0`);
++    } catch {
++      return false;
++    }
++  }) ?? null;
++};
++// Launcher do modo isolated (roda no outer bwrap, host-netns):
++// $1 = ready file, $2 = slirp bin, $@ = argv completo do inner bwrap.
++// Fail-closed: o slirp só anexa ao netns do filho reportado via --info-fd do
++// inner (poll com timeout); anexar ao próprio netns é recusado (nunca
++// configura a rede do host). --exit-fd 4: se o dispatch morre, o slirp sai
++// sozinho. trap TERM: close()/kill graceful mata slirp+inner sem leak.
++var ISOLATED_LAUNCHER = `READY="$1"; SLIRP_BIN="$2"; shift 2
++dbg() { [ -n "$ISODBG" ] && echo "launcher[$$]: $*" >>"$ISODBG"; }
++dbg "start inner: $1 $2 $3"
++# stdin chega por pipe; job em background no dash perde o stdin — drena para
++# arquivo primeiro e reconecta no inner (vale também p/ stdin vazio/EOF).
++STDIN_FILE="/tmp/iso-stdin-$$.bin"; cat >"$STDIN_FILE"
++"$@" 3>"$READY" <"$STDIN_FILE" &
++INNER=$!
++dbg "inner pid=$INNER"
++trap 'kill $SLIRP $INNER 2>/dev/null; rm -f "$STDIN_FILE"; exit 143' TERM INT
++PID=""
++for i in $(seq 1 100); do
++  PID=$(sed -n 's/.*"child-pid"[ :]*\\([0-9][0-9]*\\).*/\\1/p' "$READY" 2>/dev/null | head -1)
++  [ -n "$PID" ] && break
++  kill -0 $INNER 2>/dev/null || { wait $INNER; RC=$?; dbg "inner died early rc=$RC"; exit $RC; }
++  sleep 0.1
++done
++[ -n "$PID" ] || { dbg "no child-pid after 10s"; echo "isolated: inner sandbox did not report child-pid" >&2; kill $INNER 2>/dev/null; exit 99; }
++dbg "child-pid=$PID"
++if [ "$(readlink /proc/$PID/ns/net)" = "$(readlink /proc/self/ns/net)" ]; then
++  dbg "own-ns refusal"; echo "isolated: refusing to attach slirp to own netns" >&2; kill $INNER 2>/dev/null; exit 99
++fi
++"$SLIRP_BIN" --disable-host-loopback --exit-fd 4 --configure "$PID" tap0 >/tmp/slirp4netns.log 2>&1 & SLIRP=$!
++dbg "slirp pid=$SLIRP"
++# Endurece o guest contra hairpin NAT: o slirp encaminha guest→IP-LAN-do-host
++# (é "internet" p/ o NAT). Bloqueia cada IP global do host com rota
++# unreachable DENTRO do netns do guest (nsenter, sem sudo: caps em U bastam).
++# Fail-closed: sem nsenter/ip ou sem rotas aplicadas, aborta em vez de
++# entregar sandbox com LAN alcançável.
++if ! command -v nsenter >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1; then
++  echo "isolated: nsenter/ip ausentes no outer — não há como bloquear hairpin LAN" >&2; kill $INNER 2>/dev/null; kill $SLIRP 2>/dev/null; exit 97
++fi
++: > /tmp/iso-blocked.log
++for fam in -4 -6; do
++  ip "$fam" -o addr show scope global 2>/dev/null | while read -r _ _ _ cidr _; do
++    ipnet="\${cidr%%/*}"
++    if [ -n "$ipnet" ] && nsenter --net=/proc/$PID/ns/net ip route add unreachable "$ipnet" 2>/dev/null; then
++      echo "blocked $ipnet" >>/tmp/iso-blocked.log
++    fi
++  done
++done
++BLOCKED=$(wc -l < /tmp/iso-blocked.log 2>/dev/null || echo 0)
++rm -f /tmp/iso-blocked.log
++dbg "unreachable routes: $BLOCKED"
++if [ "$BLOCKED" -eq 0 ] && [ -n "$(ip -4 -o addr show scope global 2>/dev/null; ip -6 -o addr show scope global 2>/dev/null)" ]; then
++  echo "isolated: nenhuma rota unreachable aplicada (hairpin LAN aberto)" >&2; kill $INNER 2>/dev/null; kill $SLIRP 2>/dev/null; exit 97
++fi
++sleep 1
++kill -0 $SLIRP 2>/dev/null || { dbg "slirp dead early"; echo "isolated: slirp4netns failed to start:" >&2; tail -5 /tmp/slirp4netns.log >&2; kill $INNER 2>/dev/null; exit 98; }
++wait $INNER; RC=$?
++dbg "inner rc=$RC"
++kill $SLIRP 2>/dev/null
++rm -f "$STDIN_FILE"
++exit $RC`;
++var isoExecSeq = 0;
++var isolatedWatched = (command) => [
++  "sh",
++  "-c",
++  `for i in $(seq 1 30); do getent hosts example.com >/dev/null 2>&1 && break; sleep 0.2; done
++{ read -r _ || :; kill -9 -1; } <&${WATCH_FD} >/dev/null 2>&1 &
++exec ${WATCH_FD}<&-
++exec sh -c "$1"`,
++  "sh",
++  command
++];
+ var parseChildPid = (info) => {
+   const pid = CHILD_PID.exec(info)?.groups?.["pid"];
+   return pid === void 0 ? void 0 : Number(pid);
+@@ -133,7 +250,7 @@ var removePrivateDirs = (dirs) => Effect_exports.gen(function* () {
    const fs = yield* FileSystem_exports.FileSystem;
    yield* fs.remove(dirs.root, { recursive: true }).pipe(Effect_exports.orElse(() => Effect_exports.void));
  });
@@ -29,7 +206,7 @@ index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..dc284ae9d190f71b5ae30cbc3c7a2a95
    const toolchain = yield* hostPathToolchainFromEnv({
      coveredRoots: SYSTEM_DIRS,
      deniedRoots: DENIED_ROOTS
-@@ -168,7 +168,11 @@ var sandboxArgs = (options, dirs, userMounts) => Effect_exports.gen(function* ()
+@@ -168,7 +285,11 @@ var sandboxArgs = (options, dirs, userMounts) => Effect_exports.gen(function* ()
        TMPDIR: SANDBOX_TMP
      }),
      "--unshare-all",
@@ -42,35 +219,182 @@ index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..dc284ae9d190f71b5ae30cbc3c7a2a95
      "--die-with-parent",
      "--new-session"
    ];
-@@ -231,14 +235,14 @@ var runInBwrap = async (args, opts, sandbox) => {
+@@ -219,6 +340,7 @@ var runInBwrap = async (args, opts, sandbox) => {
+     stdio: ["pipe", "pipe", "pipe", "pipe", "pipe"]
+   });
+   const tracked = trackSandboxProcess(proc);
++  tracked.isolated = sandbox.isolated === true;
+   live.add(tracked);
+   const output = collectOutput(proc, opts?.onLine, maxTailChars);
+   proc.stdin.on("error", () => void 0);
+@@ -231,18 +353,107 @@ var runInBwrap = async (args, opts, sandbox) => {
    }
  };
  var runOnHost = async (effect) => effect.pipe(Effect_exports.provide(NodeFileSystem_exports.layer), Effect_exports.runPromise);
 -var prepare = async (options, userMounts) => Effect_exports.gen(function* () {
-+var prepare = async (options, userMounts, network) => Effect_exports.gen(function* () {
++var prepare = async (options, userMounts, network, iso) => Effect_exports.gen(function* () {
    const dirs = yield* makePrivateDirs;
 -  const baseArgs = yield* sandboxArgs(options, dirs, userMounts);
+-  return { dirs, baseArgs };
 +  const baseArgs = yield* sandboxArgs(options, dirs, userMounts, network);
-   return { dirs, baseArgs };
++  if (network !== "isolated" || iso === null) {
++    return { dirs, baseArgs, outerBaseArgs: null, isoResolvTarget: null };
++  }
++  // Outer bwrap (helper): espelha as fontes de bind do inner (o inner monta
++  // a partir do mount ns do outer) + toolchain + /dev/net/tun. Fica no netns
++  // do host (é onde o relay slirp precisa rodar) com --uid 0 + caps mínimas
++  // para setns/tap/configure. O agente nunca executa aqui.
++  const fs = yield* FileSystem_exports.FileSystem;
++  const stub = yield* fs.realPath("/etc/resolv.conf").pipe(Effect_exports.option);
++  const isoResolvTarget = Option_exports.isSome(stub) ? stub.value : "/etc/resolv.conf";
++  const toolchain = yield* hostPathToolchainFromEnv({
++    coveredRoots: SYSTEM_DIRS,
++    deniedRoots: DENIED_ROOTS
++  });
++  const needLibMount = iso.slirpLibDir !== null && !iso.slirpLibDir.startsWith("/usr/");
++  const libMount = needLibMount ? bwrapMounts([{ hostPath: iso.slirpLibDir, sandboxPath: iso.slirpLibDir, readonly: true }]) : [];
++  const outerBaseArgs = [
++    ...(yield* systemDirArgs),
++    ...(yield* resolvConfArgs),
++    "--proc",
++    "/proc",
++    "--dev",
++    "/dev",
++    "--dev-bind",
++    "/dev/net/tun",
++    "/dev/net/tun",
++    "--tmpfs",
++    "/home",
++    "--tmpfs",
++    "/tmp",
++    ...toolchainArgs(toolchain),
++    ...mountArgs(options.mounts),
++    ...mountArgs(userMounts),
++    ...anchorArgs(options.mounts),
++    ...mountArgs(options.mounts.filter((m) => m.readonly === true)),
++    "--bind",
++    dirs.root,
++    dirs.root,
++    ...mountArgs(libMount),
++    "--unshare-user",
++    "--uid",
++    "0",
++    "--gid",
++    "0",
++    "--cap-add",
++    "CAP_SYS_ADMIN",
++    "--cap-add",
++    "CAP_NET_ADMIN",
++    "--clearenv",
++    ...envArgs({
++      PATH: toolchain.pathEntries.length > 0 ? toolchain.pathEntries.join(":") : FALLBACK_PATH,
++      HOME: "/tmp",
++      TMPDIR: "/tmp",
++        ISODBG: `${dirs.root}/iso-debug.log`,
++      ...needLibMount ? { LD_LIBRARY_PATH: iso.slirpLibDir } : {}
++    }),
++    "--die-with-parent",
++    "--new-session"
++  ];
++  return { dirs, baseArgs, outerBaseArgs, isoResolvTarget };
  }).pipe(runOnHost);
  var createHandle = async (options, config) => {
 -  const { maxTailChars, userMounts } = config;
 -  const { dirs, baseArgs } = await prepare(options, userMounts);
-+  const { maxTailChars, userMounts, network } = config;
-+  const { dirs, baseArgs } = await prepare(options, userMounts, network);
++  const { maxTailChars, userMounts, network, slirpBin, slirpLibDir } = config;
++  const { dirs, baseArgs, outerBaseArgs, isoResolvTarget } = await prepare(
++    options,
++    userMounts,
++    network,
++    network === "isolated" ? { slirpBin, slirpLibDir } : null
++  );
++  // resolv.conf do guest aponta para o DNS do slirp (10.0.2.3). Escreve um
++  // tmpfile no host e faz bind sobre o alvo que o /etc/resolv.conf do
++  // sandbox resolve (stub do systemd-resolved ou o próprio arquivo).
++  let isoResolv = null;
++  if (network === "isolated" && isoResolvTarget !== null) {
++    isoResolv = join(dirs.tmp, "iso-resolv.conf");
++    writeFileSync(isoResolv, "nameserver 10.0.2.3\n");
++  }
    const live = /* @__PURE__ */ new Set();
    const killAll = () => {
      for (const sandbox of live) {
-@@ -281,12 +285,19 @@ var bwrap = (options) => {
+-      killSandboxProcess(sandbox);
++      if (sandbox.isolated === true) {
++        // Graceful primeiro (trap no launcher mata slirp+inner, sem leak);
++        // cai para SIGKILL se o launcher já morreu.
++        try {
++          if (sandbox.sandboxPid !== void 0) {
++            process.kill(sandbox.sandboxPid, "SIGTERM");
++          } else {
++            sandbox.proc.kill("SIGKILL");
++          }
++        } catch {
++          try {
++            sandbox.proc.kill("SIGKILL");
++          } catch {
++          }
++        }
++      } else {
++        killSandboxProcess(sandbox);
++      }
+     }
+   };
+   const unregisterShutdown = registerNativeSandboxShutdown(killAll, dirs);
+@@ -260,8 +471,27 @@ var createHandle = async (options, config) => {
+         throw new Error("bwrap() sandbox is closed");
+       }
+       const cwd = opts?.cwd ?? options.worktreePath;
+-      const args = [...baseArgs, "--chdir", cwd, ...watchedCommand(command)];
+-      return runInBwrap(args, opts, { live, maxTailChars });
++      if (network !== "isolated" || outerBaseArgs === null || isoResolv === null || isoResolvTarget === null) {
++        const args = [...baseArgs, "--chdir", cwd, ...watchedCommand(command)];
++        return runInBwrap(args, opts, { live, maxTailChars });
++      }
++      isoExecSeq += 1;
++      const readyFile = `/tmp/iso-ready-${process.pid}-${isoExecSeq}.ready`;
++      // Inner SEM userns próprio: já roda no userns do outer (U); criar outro
++      // exigiria uid_map com CAP_SETUID e quebra ("setting up uid map").
++      // Troca --unshare-all pela lista explícita sem --unshare-user. Arquivos
++      // continuam caindo como o uid do host (0-em-U → 1000 fora).
++      // --cap-drop ALL (deny-by-default): o inner herda o bounding set do
++      // outer (SYS_ADMIN+NET_ADMIN p/ setns/tap/configure) e SEM o drop o
++      // agente ficava com CapEff=0x201000 — bypass determinístico (ip route
++      // del unreachable removia o bloqueio e alcançava os DBs). O agente
++      // legítimo não precisa de caps: mounts já prontos, rede já configurada,
++      // arquivos por DAC como uid 0-mapeado, git/toolchain sem caps.
++      // Medido: CapEff=0x0000000000000000 (smoke isolated/capeff-zero).
++      const innerBaseArgs = baseArgs.flatMap((a) => a === "--unshare-all" ? ["--unshare-ipc", "--unshare-pid", "--unshare-net", "--unshare-uts", "--unshare-cgroup"] : [a]);
++      const inner = ["bwrap", "--info-fd", "3", "--cap-drop", "ALL", ...innerBaseArgs, "--bind", isoResolv, isoResolvTarget, "--chdir", cwd, ...isolatedWatched(command)];
++      const args = [...outerBaseArgs, "sh", "-c", ISOLATED_LAUNCHER, "sh", readyFile, slirpBin, ...inner];
++      return runInBwrap(args, opts, { live, maxTailChars, isolated: true });
+     },
+     copyFileIn: async (hostPath, sandboxFile) => copyCreatingParents(hostPath, hostPathOf(sandboxFile)).pipe(runOnHost),
+     copyFileOut: async (sandboxFile, hostPath) => copyCreatingParents(hostPathOf(sandboxFile), hostPath).pipe(runOnHost),
+@@ -281,12 +511,33 @@ var bwrap = (options) => {
    const userMounts = bwrapMounts(options?.mounts ?? []);
    assertBwrapUsable();
    const maxTailChars = options?.maxOutputTailChars ?? MAX_TAIL_CHARS;
 +  // EGM-HERDR PATCH (fase 2): knob de rede. Default "off" (rede desligada);
 +  // "on" restaura o comportamento upstream (--share-net). Override por
-+  // ambiente via SANDCASTLE_BWRAP_NET=on|off.
++  // ambiente via SANDCASTLE_BWRAP_NET=on|off (ignorado quando a opção vem
++  // explícita). SPIKE isolated: egresso via slirp4netns em outer bwrap +
++  // --disable-host-loopback (sem alcance ao host), sem sudo/root.
 +  const network = options?.network ?? process.env.SANDCASTLE_BWRAP_NET ?? "off";
-+  if (network !== "on" && network !== "off") {
-+    throw new Error(`bwrap(): invalid network mode ${JSON.stringify(network)} (expected "on" or "off")`);
++  if (network !== "on" && network !== "off" && network !== "isolated") {
++    throw new Error(`bwrap(): invalid network mode ${JSON.stringify(network)} (expected "on", "off" or "isolated")`);
++  }
++  let slirpBin;
++  let slirpLibDir = null;
++  if (network === "isolated") {
++    slirpBin = resolveSlirpBin();
++    if (slirpBin === null || !existsSync(slirpBin)) {
++      throw new Error('bwrap(): network "isolated" requer slirp4netns instalado (/usr/bin/slirp4netns, ~/.local/bin/slirp4netns ou SANDCASTLE_SLIRP_BIN=<path>). Sem slirp não há egresso — falha explícita, nunca cai silenciosamente para "on".');
++    }
++    slirpLibDir = resolveSlirpLibDir();
++    if (slirpLibDir === null || !existsSync(`${slirpLibDir}/libslirp.so.0`)) {
++      throw new Error('bwrap(): network "isolated": libslirp.so.0 não encontrada (~/.local/lib ou /usr/lib/x86_64-linux-gnu).');
++    }
 +  }
    return markNativeSandboxProvider(
      createBindMountSandboxProvider({
@@ -78,7 +402,7 @@ index a8e9f3443682035a9ef388ef81e9310a1ac6fb5b..dc284ae9d190f71b5ae30cbc3c7a2a95
        env: options?.env ?? {},
        sandboxHomedir: SANDBOX_HOME,
 -      create: async (createOptions) => createHandle(createOptions, { maxTailChars, userMounts })
-+      create: async (createOptions) => createHandle(createOptions, { maxTailChars, userMounts, network })
++      create: async (createOptions) => createHandle(createOptions, { maxTailChars, userMounts, network, slirpBin, slirpLibDir })
      })
    );
  };

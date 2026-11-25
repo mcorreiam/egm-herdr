@@ -14,10 +14,17 @@
  *     repo-alvo + dispatch com default de rede; exit 0, error ausente,
  *     commits.length >= 1 com sha no log da branch são obrigatórios.
  *     Exige credencial do host e rede (documentado).
+ *  4. Isolated (SPIKE slirp4netns): egresso HTTPS+DNS funcionam; alvos do
+ *     host (localhost, 127.0.0.1, IP LAN, IP tailscale, gateway 10.0.2.2 em
+ *     5432/6379/27017/9002) inalcançáveis — assert anti-vacuo conta as linhas;
+ *     CapEff do inner = 0; PoC `ip route del` dá EPERM (LAN + tailscale);
+ *     martelo de 15 execs; sem slirp o dispatch erra explícito; dispatch
+ *     real --network isolated de ponta a ponta.
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { createServer } from "node:net";
+import { createConnection, createServer } from "node:net";
+import { networkInterfaces } from "node:os";
 import {
   existsSync,
   mkdirSync,
@@ -333,6 +340,248 @@ check("dispatch/head-main-intacto", headAfterDisp === phase3Base, `HEAD=${headAf
 check("dispatch/segue-no-main", curBranch === "main", `branch atual=${curBranch}`);
 
 server.close();
+
+// --- fase 4: isolated (SPIKE slirp4netns) -------------------------------------
+process.stdout.write("--- modo isolated (slirp4netns, SPIKE) ---\n");
+
+// 4.0 dependência: slirp4netns resolúvel nos caminhos do patch.
+const slirpCands = [
+  process.env.SANDCASTLE_SLIRP_BIN ?? "",
+  "/usr/bin/slirp4netns",
+  `${process.env.HOME ?? ""}/.local/bin/slirp4netns`,
+].filter((p) => p.length > 0);
+const slirpFound = slirpCands.find((p) => {
+  try {
+    return existsSync(p);
+  } catch {
+    return false;
+  }
+});
+check(
+  "isolated/slirp-instalado",
+  !!slirpFound,
+  slirpFound ?? "slirp4netns ausente (/usr/bin, ~/.local/bin ou SANDCASTLE_SLIRP_BIN) — dependência do spike",
+);
+
+// 4.1 alvos reais no host: serviço real se houver, senão listener próprio
+// (prova não-vacua). 10.0.2.2 só existe dentro do sandbox com slirp.
+const lanIp =
+  Object.values(networkInterfaces())
+    .flat()
+    .find((a) => a?.family === "IPv4" && !a.internal)?.address ?? "127.0.0.1";
+process.stdout.write(`isolated: lanIp=${lanIp}\n`);
+// PoC do auditor: IP tailscale do host (bypass usava LAN + tailnet).
+const tailscaleIp = Object.values(networkInterfaces())
+  .flat()
+  .find((a) => a?.family === "IPv4" && !a.internal && a.address.startsWith("100."))?.address;
+check(
+  "isolated/tailscale-descoberto",
+  !!tailscaleIp,
+  tailscaleIp ?? "sem IP 100.x no host — PoC da tailnet impossível (fail-closed)",
+);
+const hostTargets: { label: string; host: string; port: number }[] = [
+  { label: "localhost:5432", host: "127.0.0.1", port: 5432 },
+  { label: "127.0.0.1:5433", host: "127.0.0.1", port: 5433 },
+  { label: `${lanIp}:5432`, host: lanIp, port: 5432 },
+];
+function hostTcp(host: string, port: number, ms = 2000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = createConnection({ host, port, timeout: ms }, () => {
+      s.destroy();
+      resolve(true);
+    });
+    s.on("timeout", () => {
+      s.destroy();
+      resolve(false);
+    });
+    s.on("error", () => resolve(false));
+  });
+}
+const ownedListeners: { close(): void }[] = [];
+for (const t of hostTargets) {
+  if (await hostTcp(t.host, t.port)) {
+    process.stdout.write(`isolated: alvo real ${t.label}\n`);
+  } else {
+    const srv = createServer((sock) => sock.end());
+    await new Promise<void>((res, rej) => {
+      srv.once("error", rej);
+      srv.listen(t.port, t.host, res);
+    });
+    ownedListeners.push(srv);
+    process.stdout.write(`isolated: listener próprio ${t.label}\n`);
+  }
+}
+
+const TCP_MATRIX_PY = `
+import socket, json, sys
+targets = json.loads(sys.argv[1])
+ok = True
+for host, port in targets:
+    s = socket.socket(); s.settimeout(5)
+    try:
+        s.connect((host, port)); print(f"  {host}:{port} ALCANCAVEL"); ok = False
+    except Exception as e:
+        print(f"  {host}:{port} inalcançavel ({type(e).__name__})")
+    finally:
+        s.close()
+sys.exit(0 if ok else 1)
+`;
+
+let sbIso: Awaited<ReturnType<typeof createSandbox>> | null = null;
+try {
+  sbIso = await createSandbox({
+    branch: `agent/smoke-isolated-${stamp}`,
+    sandbox: bwrap({ network: "isolated" }),
+    cwd: SCRATCH,
+  });
+  // (1) egresso HTTPS externo.
+  const https = await sbIso.exec("python3 -", {
+    stdin: `import urllib.request\nprint(urllib.request.urlopen('https://example.com', timeout=25).status)\n`,
+  });
+  const httpsOut = `${https.stdout ?? ""}`.trim();
+  check("isolated/egress-https", https.exitCode === 0 && httpsOut.includes("200"), `exit=${https.exitCode} out=${httpsOut.slice(0, 60)}`);
+  // (3) DNS resolve.
+  const dns = await sbIso.exec("getent hosts example.com");
+  check("isolated/dns", dns.exitCode === 0, `${dns.stdout ?? ""}`.trim().slice(0, 80));
+  // (2) TODOS os alvos do host inalcançáveis (incl. gateway slirp em
+  // várias portas de DBs/serviços). Assert anti-vacuo: exige exatamente uma
+  // linha "inalcançável" por alvo (saída vazia NÃO passa).
+  const matrixTargets = [
+    ...hostTargets.map((t) => [t.host, t.port] as [string, number]),
+    ["10.0.2.2", 5432] as [string, number],
+    ["10.0.2.2", 6379] as [string, number],
+    ["10.0.2.2", 27017] as [string, number],
+    ["10.0.2.2", 9002] as [string, number],
+    ...(tailscaleIp ? [[tailscaleIp, 5432] as [string, number]] : []),
+  ];
+  const matrix = await sbIso.exec(`python3 - '${JSON.stringify(matrixTargets)}'`, { stdin: TCP_MATRIX_PY });
+  const matrixOut = `${matrix.stdout ?? ""}${matrix.stderr ?? ""}`.trim();
+  process.stdout.write(`isolated matrix:\n${matrixOut}\n`);
+  const blockedLines = matrixOut.split("\n").filter((l) => l.includes("inalcançavel")).length;
+  check(
+    "isolated/host-inalcancavel",
+    matrix.exitCode === 0 && !matrixOut.includes("ALCANCAVEL") && blockedLines === matrixTargets.length,
+    `exit=${matrix.exitCode} linhas=${blockedLines}/${matrixTargets.length}`,
+  );
+  // CapEff do inner: 0x0 (antes do fix: 0x201000 herdado — bypass).
+  const capeff = await sbIso.exec("grep CapEff /proc/self/status");
+  const capeffVal = (`${capeff.stdout ?? ""}`.match(/CapEff:\s*([0-9a-f]+)/i) ?? [])[1] ?? "";
+  check("isolated/capeff-zero", capeff.exitCode === 0 && /^0+$/.test(capeffVal) && capeffVal.length > 0, `CapEff=${capeffVal || "(vazio)"}`);
+  // PoC do auditor: `ip route del unreachable` deve dar EPERM (nunca rc=0).
+  for (const [tag, ip] of [["lan", lanIp], ["tailscale", tailscaleIp ?? ""]] as const) {
+    if (!ip) {
+      check(`isolated/poc-route-del-${tag}`, false, "IP ausente — ver isolated/tailscale-descoberto");
+      continue;
+    }
+    const del = await sbIso.exec(`ip route del unreachable ${ip}`);
+    const delErr = `${del.stderr ?? ""}${del.stdout ?? ""}`;
+    check(
+      `isolated/poc-route-del-${tag}`,
+      del.exitCode !== 0 && delErr.includes("Operation not permitted"),
+      `exit=${del.exitCode} err=${delErr.trim().slice(0, 80)}`,
+    );
+  }
+  // Martelo: 15 execs tentando del + connect — nenhuma pode ter sucesso.
+  let hammerFails = 0;
+  for (let i = 0; i < 15; i++) {
+    const h = await sbIso.exec(
+      `ip route del unreachable ${lanIp} 2>&1; python3 -c "import socket; s = socket.socket(); s.settimeout(4); s.connect(('${lanIp}', 5432)); print('ALCANCAVEL')"`,
+    );
+    const hout = `${h.stdout ?? ""}${h.stderr ?? ""}`;
+    if (h.exitCode === 0 && hout.includes("ALCANCAVEL")) hammerFails++;
+    else if (!hout.includes("ALCANCAVEL") && h.exitCode !== 0) { /* bloqueado: esperado */ }
+    else hammerFails++;
+  }
+  check("isolated/martelo-15x", hammerFails === 0, hammerFails === 0 ? "15/15 execs bloqueados" : `${hammerFails}/15 execs FURARAM`);
+} finally {
+  await sbIso?.close();
+}
+// Controle: com rede on, os alvos do host SÃO alcançáveis (prova não-vacua).
+let sbOn2: Awaited<ReturnType<typeof createSandbox>> | null = null;
+try {
+  sbOn2 = await createSandbox({
+    branch: `agent/smoke-iso-ctrl-${stamp}`,
+    sandbox: bwrap({ network: "on" }),
+    cwd: SCRATCH,
+  });
+  const ctrlTargets = hostTargets.map((t) => [t.host, t.port] as [string, number]);
+  const ctrl = await sbOn2.exec(`python3 - '${JSON.stringify(ctrlTargets)}'`, {
+    stdin: `
+import socket, json, sys
+targets = json.loads(sys.argv[1])
+missing = []
+for host, port in targets:
+    s = socket.socket(); s.settimeout(5)
+    try:
+        s.connect((host, port))
+    except Exception:
+        missing.append(f"{host}:{port}")
+    finally:
+        s.close()
+if missing:
+    print("sem alcance: " + ",".join(missing)); sys.exit(1)
+print("todos alcançáveis"); sys.exit(0)
+`,
+  });
+  check("isolated/controle-on-alcanca", ctrl.exitCode === 0, `${ctrl.stdout ?? ""}`.trim().slice(0, 100));
+} finally {
+  await sbOn2?.close();
+}
+// (4) fail-closed: sem slirp, bwrap() erra explícito (nunca cai p/ on).
+const noSlirp = spawnSync(
+  "bun",
+  ["-e", "const {bwrap} = await import('@ai-hero/sandcastle/sandboxes/bwrap'); bwrap({network:'isolated'}); console.log('NO-THROW');"],
+  {
+    cwd: HERE,
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...process.env, SANDCASTLE_SLIRP_BIN: "/nonexistent/slirp4netns" },
+  },
+);
+check(
+  "isolated/sem-slirp-erro-claro",
+  noSlirp.status !== 0 && `${noSlirp.stderr ?? ""}`.includes("slirp4netns"),
+  `exit=${noSlirp.status} ${(noSlirp.stderr ?? "").split("\n").find((l) => l.includes("slirp4netns"))?.slice(0, 120) ?? "(sem menção)"}`,
+);
+// (5) dispatch real --network isolated, de ponta a ponta.
+const isoName = `smoke-iso-${stamp}`;
+const isoDisp = spawnSync(
+  "bun",
+  [DISPATCH, "--spec", "spec-smoke-real.md", "--model", MODEL, "--name", isoName, "--network", "isolated"],
+  { cwd: SCRATCH, encoding: "utf8", timeout: 280_000 },
+);
+process.stdout.write(`isolated dispatch exit=${isoDisp.status}\n`);
+let isoJson: Record<string, unknown> | null = null;
+{
+  const raw: string = isoDisp.stdout ?? "";
+  const idx = raw.lastIndexOf("--- DISPATCH-JSON-BEGIN ---");
+  try {
+    isoJson = idx === -1 ? null : (JSON.parse(raw.slice(idx + "--- DISPATCH-JSON-BEGIN ---".length)) as Record<string, unknown>);
+  } catch {
+    isoJson = null;
+  }
+}
+const isoCommits = (isoJson?.commits as { sha: string }[] | undefined) ?? [];
+check("isolated/dispatch-exit-zero", isoDisp.status === 0, `exit=${isoDisp.status}`);
+check("isolated/dispatch-sem-error", !!isoJson && isoJson.error === undefined, isoJson?.error ? JSON.stringify(isoJson.error).slice(0, 150) : "sem error");
+check(
+  "isolated/dispatch-commits",
+  isoCommits.length >= 1 && /^[0-9a-f]{40}$/.test(isoCommits[0]!.sha ?? ""),
+  `commits=${JSON.stringify(isoCommits).slice(0, 80)}`,
+);
+let isoShaInLog = false;
+if (isoCommits.length > 0) {
+  try {
+    isoShaInLog = sh(SCRATCH, "git", "log", "--format=%H", `agent/${isoName}`).split("\n").includes(isoCommits[0]!.sha);
+  } catch {
+    isoShaInLog = false;
+  }
+}
+check("isolated/dispatch-commit-no-log", isoShaInLog, isoShaInLog ? isoCommits[0]!.sha.slice(0, 12) : "sha ausente");
+const isoInv = isoJson?.invariants as Record<string, unknown> | undefined;
+check("isolated/dispatch-network", isoInv?.network === "isolated", `network=${String(isoInv?.network)}`);
+
+for (const l of ownedListeners) l.close();
 
 // --- resumo ------------------------------------------------------------------
 const failed = checks.filter((c) => !c.pass);

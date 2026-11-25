@@ -10,7 +10,8 @@
  *   captureSessions: false }) — captura desligada por drift upstream
  *   (`opencode export/import` inexistentes no opencode >= 2.x);
  * - sandbox bwrap com rede controlada por --network (default on — decisão
- *   'rede on + endurecer DEV-ENV'; off = patch local --unshare-net);
+ *   'rede on + endurecer DEV-ENV'; off = patch local --unshare-net;
+ *   isolated = SPIKE slirp4netns sem alcance ao host, sem sudo/root);
  * - branch strategy SEMPRE { type: "branch", branch: "agent/<name>" } —
  *   NUNCA merge-to-head automático; merge é manual e humano;
  * - prompt instrui implementação E commit (o sandcastle não auto-commita);
@@ -33,13 +34,16 @@ import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
 const ORPHAN_KEY = "OPENCODE_SANDCASTL_API_KEY";
 const AGENT = "egm-implementer";
 
-const USAGE = `uso: bun scripts/implementer/dispatch.ts --spec <path> --model <model> --name <agent-name> [--network on|off]
+const USAGE = `uso: bun scripts/implementer/dispatch.ts --spec <path> --model <model> --name <agent-name> [--network on|off|isolated]
 
   --spec <path>    caminho do spec a implementar (como aparece no prompt)
   --model <model>  modelo do provider opencode (ex: xiaomi-mimo/mimo-v2.6-flash)
   --name <name>    nome do agente: vira branch agent/<name> ([A-Za-z0-9._-]+)
-  --network on|off rede do sandbox (default: on — decisão 'rede on + endurecer
-                   DEV-ENV'; off = --unshare-net sem --share-net)
+  --network on|off|isolated
+                   rede do sandbox (default: on — decisão 'rede on + endurecer
+                   DEV-ENV'; off = --unshare-net sem --share-net;
+                   isolated = SPIKE: egresso via slirp4netns sem alcance
+                   ao host, sem sudo; exige slirp4netns instalado)
 
 Rede é controlada SÓ pela flag (SANDCASTLE_BWRAP_NET não é lida pelo dispatch).`;
 
@@ -52,7 +56,7 @@ function parseArgs(argv: string[]): {
   spec: string;
   model: string;
   name: string;
-  network: "on" | "off";
+  network: "on" | "off" | "isolated";
 } {
   if (argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(`${USAGE}\n`);
@@ -83,8 +87,8 @@ function parseArgs(argv: string[]): {
     fail(`--name inválido: ${JSON.stringify(name)} (permitido: [A-Za-z0-9._-]+)`);
   }
   const networkRaw = get("--network") ?? "on";
-  if (networkRaw !== "on" && networkRaw !== "off") {
-    fail(`--network inválido: ${JSON.stringify(networkRaw)} (use "on" ou "off")`);
+  if (networkRaw !== "on" && networkRaw !== "off" && networkRaw !== "isolated") {
+    fail(`--network inválido: ${JSON.stringify(networkRaw)} (use "on", "off" ou "isolated")`);
   }
   return { spec: spec!, model: model!, name: name!, network: networkRaw };
 }
@@ -186,13 +190,15 @@ async function main(): Promise<void> {
   // (sem herança de ambiente); o patch a mantém como fallback p/ uso direto.
   if (process.env.SANDCASTLE_BWRAP_NET !== undefined) {
     process.stderr.write(
-      "dispatch: nota: SANDCASTLE_BWRAP_NET está setada mas é ignorada — use --network on|off\n",
+      "dispatch: nota: SANDCASTLE_BWRAP_NET está setada mas é ignorada — use --network on|off|isolated\n",
     );
   }
   if (network === "on") {
     process.stderr.write(
       "dispatch: rede do sandbox COMPARTILHADA (--share-net; exige DEV-ENV endurecido com auth)\n",
     );
+  } else if (network === "isolated") {
+    process.stderr.write("dispatch: rede ISOLADA (slirp4netns + --disable-host-loopback, SPIKE)\n");
   } else {
     process.stderr.write("dispatch: rede do sandbox DESLIGADA (--unshare-net, sem --share-net)\n");
   }
