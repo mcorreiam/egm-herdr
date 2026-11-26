@@ -89,6 +89,7 @@ ok "commands present (5)" 2>/dev/null || true
 
 # 6. RESOLVED config: agents actually loaded by this opencode build
 if command -v opencode >/dev/null; then
+  mkdir -p /tmp/egm-herdr
   opencode debug agents >/tmp/egm-herdr/verify-agents.json 2>/dev/null
   python3 - /tmp/egm-herdr/verify-agents.json <<'PY' && ok "opencode loads egm, egm-reviewer, egm-implementer (resolved config)" \
     || fail "opencode does NOT load the egm agents — check $OC/agents/ and restart opencode"
