@@ -82,6 +82,8 @@ Use `herdr agent wait <reviewer-name>` only as a secondary signal. **Done means 
 
    **Pane lifecycle (per-run standing approval):** offer the user the pane policy once per run — `keep-open` or `close-on-confirm`. Under `close-on-confirm`, free each completed reviewer pane (`herdr agent send-keys <name> ctrl+c` until the shell prompt returns) as soon as its report is verified on disk, and prefer freed panes over new splits for the next stage (mid-run reuse beats closing). Once the final stage's synthesis is written and the gate is presented, close every reviewer pane (`herdr pane close <pane-id>`) — the run's transport is over and the next run splits fresh panes on demand. Never close a pane without this standing approval.
 
+   **Elephant context hygiene:** a full pipeline (brainstorm → draft → review) can exceed 300k tokens. After a stage's synthesis is written and verified on disk, compact your own conversation context if it is bloating (agy: `/compact`; opencode: native compaction). Stage boundaries are safe because stage truth lives in files, not in scrollback. Never compact mid-stage or before the current synthesis is on disk.
+
 ### Reviewer prompt template (all paths absolute; zero conversation history)
 
 ```text
