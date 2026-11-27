@@ -36,7 +36,7 @@ Zero prompts by deliberate profile design, backed by a non-negotiable **deny flo
 ## Dispatching a Goldfish reviewer
 
 1. **Select or split a pane** (≥80 columns preserves single-line report paths):
-   - Reuse an idle reviewer pane from a completed stage first (`herdr agent list` → `herdr agent start <new-name> ... --pane <old-pane-id>`). A new agent process starts a fresh session, preserving Goldfish isolation without shrinking panes.
+   - Reuse an idle reviewer pane from a completed stage first. A pane hosting a live completed reviewer is not at a shell prompt: free it before reuse (`herdr agent send-keys <old-name> ctrl+c`, repeated with short pauses until the shell prompt is visible), then `herdr agent start <new-name> ... --pane <old-pane-id>`. A new agent process starts a fresh session, preserving Goldfish isolation without shrinking panes.
    - Otherwise check `herdr pane layout --pane "$HERDR_PANE_ID"`: split `right` only when half the width stays ≥80 columns; otherwise split `down`:
    ```bash
    herdr pane split --current --direction down --cwd "$PWD" --no-focus
@@ -78,7 +78,9 @@ Zero prompts by deliberate profile design, backed by a non-negotiable **deny flo
    ```bash
    herdr pane wait-output <reviewer-pane-id> --regex 'reviewers/[a-z_]+_report\.md *$' --timeout 900000
    ```
-   Use `herdr agent wait <reviewer-name>` only as a secondary signal. **Done means `<project>/egm-reports/reviewers/<report>` exists and is non-empty when read from disk.** Treat any missing or empty file as an incomplete review and halt stage synthesis until every required reviewer report is verified on disk. Ask the user before closing reviewer panes.
+Use `herdr agent wait <reviewer-name>` only as a secondary signal. **Done means `<project>/egm-reports/reviewers/<report>` exists and is non-empty when read from disk.** Treat any missing or empty file as an incomplete review and halt stage synthesis until every required reviewer report is verified on disk.
+
+   **Pane lifecycle (per-run standing approval):** offer the user the pane policy once per run — `keep-open` or `close-on-confirm`. Under `close-on-confirm`, free each completed reviewer pane (`herdr agent send-keys <name> ctrl+c` until the shell prompt returns) as soon as its report is verified on disk, and prefer freed panes over new splits for the next stage (mid-run reuse beats closing). Once the final stage's synthesis is written and the gate is presented, close every reviewer pane (`herdr pane close <pane-id>`) — the run's transport is over and the next run splits fresh panes on demand. Never close a pane without this standing approval.
 
 ### Reviewer prompt template (all paths absolute; zero conversation history)
 
