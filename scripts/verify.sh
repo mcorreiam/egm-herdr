@@ -91,8 +91,11 @@ ok "commands present (5)" 2>/dev/null || true
 if command -v opencode >/dev/null; then
   mkdir -p /tmp/egm-herdr
   opencode debug agents >/tmp/egm-herdr/verify-agents.json 2>/dev/null
-  python3 - /tmp/egm-herdr/verify-agents.json <<'PY' && ok "opencode loads egm, egm-reviewer, egm-implementer (resolved config)" \
-    || fail "opencode does NOT load the egm agents — check $OC/agents/ and restart opencode"
+  if [ ! -s /tmp/egm-herdr/verify-agents.json ]; then
+    fail "opencode debug agents produced no output — the TOOL failed (not an agents problem); run it manually to see the error"
+  else
+    python3 - /tmp/egm-herdr/verify-agents.json <<'PY' && ok "opencode loads egm, egm-reviewer, egm-implementer (resolved config)" \
+      || fail "opencode does NOT load the egm agents — check $OC/agents/ and restart opencode"
 import json, sys
 try:
     agents = {a["id"] for a in json.load(open(sys.argv[1]))}
@@ -101,6 +104,7 @@ except Exception:
 missing = {"egm", "egm-reviewer", "egm-implementer"} - agents
 sys.exit(1 if missing else 0)
 PY
+  fi
 else
   warn "opencode CLI not found — skipped resolved-config check"
 fi

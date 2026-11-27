@@ -148,6 +148,7 @@ Once the approved spec lands in `docs/designs/` and `<target>/.opencode/agents/e
      --network isolated
    ```
    The implementer receives only the approved spec and the project's `AGENTS.md`, with an explicit duty to commit its work onto `agent/<name>`.
+   Monitor the running sandbox by tailing `.sandcastle/logs/<name>-egm-dispatch-<name>.log` on the host — dispatches are headless, so pane reads show nothing. After the final JSON sentinel the dispatch process may linger a few minutes; verify the branch on disk before assuming it still runs.
 
 2. **Choose the network mode deliberately** (reported in JSON `invariants.network`; details in `scripts/implementer/README.md`):
    - `isolated` *(recommended when `slirp4netns` + the **cinturão** firewall are active)*: outer/inner `bwrap` (`--cap-drop ALL`, `CapEff=0`) + `slirp4netns --disable-host-loopback` + guest `unreachable` routes for host LAN/tailnet IPs + cgroupv2 migration into `egmslirp.slice/egm-slirp-holder.scope` (fail-closed exit `97` if migration fails), where the host `inet egm_cinturao` nftables table drops any hairpin traffic to loopback, RFC1918, tailnet/CGNAT, and IPv6 local ranges while allowing DNS (`127.0.0.53`) and public HTTPS LLM egress.
@@ -156,7 +157,7 @@ Once the approved spec lands in `docs/designs/` and `<target>/.opencode/agents/e
 
 3. **Enforce sandbox invariants on every run:**
    - Zero `/var/run/docker.sock` mounts (`invariants.dockerSockMounted === false`, measured from `bwrap` args).
-   - Minimal `.sandcastle/.env` — fail-closed scrub rejects `OPENCODE_SANDCASTL_API_KEY` (orphan key).
+   - Minimal `.sandcastle/.env` — fail-closed scrub rejects `OPENCODE_SANDCASTL_API_KEY` (orphan key). The sandbox reads only this file for credentials: never write, blank, or placeholder values there — a missing key is filled by the human only. The dispatch preflight fails closed on duplicate keys, declared-but-empty values, and unresolved `{env:VAR}` references of the dispatched provider.
    - **Hermetic check split:** run only lint, typecheck, build, and unit tests inside the sandbox; run integration and e2e tests against the shared DEV-ENV on the host *after* human review.
 
 4. **Verify delivery (completion criterion) and preserve the manual-merge gate:**

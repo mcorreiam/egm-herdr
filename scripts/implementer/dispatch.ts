@@ -156,6 +156,67 @@ function scrubEnv(cwd: string): void {
   }
 }
 
+/**
+ * Preflight de env (retro 2026-11-27): falha ANTES do bwrap quando
+ * .sandcastle/.env tem (a) chave duplicada, (b) chave declarada sem
+ * valor nem no arquivo nem no host, ou (c) {env:VAR} do provider do
+ * modelo despachado (opencode.jsonc) sem declaração correspondente —
+ * as três classes que queimaram dispatches reais. Provider de OUTROS
+ * modelos não despachados vira apenas warning.
+ */
+function preflightEnv(cwd: string, model: string): void {
+  const file = join(cwd, ".sandcastle", ".env");
+  if (!existsSync(file)) return; // scrubEnv acabou de criar template — nada declarado
+  const declared = new Map<string, string>();
+  const dup = new Set<string>();
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    const t = line.trim();
+    if (!t || t.startsWith("#") || !t.includes("=")) continue;
+    const key = t.slice(0, t.indexOf("=")).trim();
+    const value = t.slice(t.indexOf("=") + 1).trim();
+    if (declared.has(key)) dup.add(key);
+    else declared.set(key, value);
+  }
+  const unresolved: string[] = [];
+  for (const [key, value] of declared) {
+    if (!value && !process.env[key]) unresolved.push(key);
+  }
+  const providerId = model.includes("/") ? model.split("/")[0] : "";
+  const missingRequired: string[] = [];
+  const warnOthers = new Set<string>();
+  const cfg = join(cwd, "opencode.jsonc");
+  if (providerId && existsSync(cfg)) {
+    try {
+      const raw = readFileSync(cfg, "utf8").replace(/^\s*\/\/.*$/gm, "");
+      const providers = (JSON.parse(raw).provider ?? {}) as Record<string, unknown>;
+      for (const [pid, pdef] of Object.entries(providers)) {
+        const refs = JSON.stringify(pdef).match(/\{env:([A-Za-z0-9_]+)\}/g) ?? [];
+        for (const ref of refs) {
+          const key = ref.slice("{env:".length, -1);
+          if (pid === providerId) {
+            if (!declared.has(key) || (!declared.get(key) && !process.env[key])) missingRequired.push(key);
+          } else {
+            warnOthers.add(key);
+          }
+        }
+      }
+    } catch {
+      process.stderr.write("dispatch: preflight: opencode.jsonc ilegível — validando só .sandcastle/.env\n");
+    }
+  }
+  if (dup.size || unresolved.length || missingRequired.length) {
+    process.stderr.write("dispatch: preflight FALHOU — não despachando (corrija .sandcastle/.env):\n");
+    for (const k of dup) process.stderr.write(`  duplicada: ${k}\n`);
+    for (const k of unresolved) process.stderr.write(`  sem valor (nem arquivo nem host): ${k}\n`);
+    for (const k of missingRequired) process.stderr.write(`  {env:${k}} do provider ${providerId} não resolve\n`);
+    process.exit(1);
+  }
+  if (warnOthers.size) {
+    process.stderr.write(`dispatch: preflight: warning (outros providers): ${[...warnOthers].join(", ")}\n`);
+  }
+  process.stderr.write(`dispatch: preflight .sandcastle/.env OK (${declared.size} chave(s) resolvem)\n`);
+}
+
 async function main(): Promise<void> {
   const { spec, model, name, network } = parseArgs(process.argv.slice(2));
   // Ancora sempre na RAIZ do repo (não no subdir de invocação): o run()
@@ -208,6 +269,7 @@ async function main(): Promise<void> {
   }
 
   scrubEnv(cwd);
+  preflightEnv(cwd, model);
 
   // Instrução explícita de commit: o sandcastle não auto-commita — sem isso
   // a entrega típica vira branch vazia (commits[] vazio).

@@ -76,6 +76,50 @@ Só chaves **declaradas** em `<repo>/.sandcastle/.env` chegam ao sandbox
 segredos) se ausente e **remove qualquer linha `OPENCODE_SANDCASTL_API_KEY`**
 (chave órfã — typo local, sem consumidor), abortando se persistir.
 
+O **preflight** (retro 2026-11-27) falha *antes* do bwrap quando o `.sandcastle/.env`
+tem: chave duplicada; chave declarada sem valor (nem no arquivo nem no host); ou
+`{env:VAR}` do provider do modelo despachado (em `opencode.jsonc`) que não
+resolve. Providers de outros modelos geram apenas warning. Credenciais são
+preenchidas **só pelo humano** — o Elephant nunca escreve, blanca ou
+placeholder em `.sandcastle/.env`.
+
+## Credenciais de provider no sandbox (receita)
+
+O `bwrap` roda com `HOME` privado: o sandbox **não vê** o
+`~/.local/share/opencode/auth.json` do host. Para despachar com um provider
+privado (opencode-go, OpenRouter, Xiaomi MiMo):
+
+1. **Provider no `opencode.jsonc` do projeto-alvo** (commitado — o worktree
+   nasce do `HEAD`, arquivo não-commitado não entra):
+
+   ```jsonc
+   {
+     "provider": {
+       "<provider-id>": {
+         "npm": "@ai-sdk/openai-compatible",
+         "name": "…",
+         "options": { "baseURL": "<endpoint>/v1", "apiKey": "{env:NOME_DA_VAR}" },
+         "models": { "<modelo>": { "name": "<modelo>" } }
+       }
+     }
+   }
+   ```
+
+2. **Chave no `.sandcastle/.env`** (gitignored; preenchida pelo humano, extraída
+   por one-liner que não exibe o valor). Nomes canônicos já validados ao vivo:
+
+   | Provider | Endpoint | Var |
+   |---|---|---|
+   | OpenCode Go | `https://opencode.ai/inference/go/openai/v1` | `OPENCODE_API_KEY` |
+   | OpenRouter | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
+   | Xiaomi MiMo token plan | `https://token-plan-sgp.xiaomimimo.com/v1` | `XIAOMI_MIMO_TOKEN_PLAN_KEY` |
+
+3. **Gotcha de expiração**: chaves de API de console **expiram
+   independentemente da sessão de sign-in** do host — o `auth.json` pode estar
+   morto enquanto o TUI do host continua funcionando (sign-in ≠ API key).
+   Antes de culpar o dispatch, valide a chave com uma chamada probe
+   (~cents, sem exibir o valor); o preflight só checa presença, não validade.
+
 ## Regras de review
 
 - **Nunca montar `/var/run/docker.sock`**: a lista `mounts` do dispatch é
